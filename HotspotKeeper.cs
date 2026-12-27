@@ -17,8 +17,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("XingYueFox")]
 [assembly: AssemblyProduct("HotspotKeeper")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 XingYueFox. Licensed under Apache-2.0.")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("0.9.0.0")]
+[assembly: AssemblyFileVersion("0.9.0.0")]
 
 namespace HotspotKeeper
 {

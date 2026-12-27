@@ -16,7 +16,7 @@ A tiny, lightweight Windows **Mobile Hotspot keeper** tray app: it checks the ho
 
 ## Download & Usage
 
-1. Go to [Releases](../../releases) and download the latest archive (e.g. `HotspotKeeper-v1.0.0-win-x64.zip`) and extract it, or download `HotspotKeeper.exe` directly.
+1. Go to [Releases](../../releases) and download the latest archive (e.g. `HotspotKeeper-v0.9.0-win-x64.zip`) and extract it, or download `HotspotKeeper.exe` directly.
 2. Double-click `HotspotKeeper.exe` to run it. It immediately checks and turns on the Mobile Hotspot, then stays in the system tray.
    - Runs without administrator privileges (`asInvoker`) and does not require opening any window.
 3. **Tray icon colors**:

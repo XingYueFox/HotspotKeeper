@@ -21,7 +21,7 @@ Checks the hotspot status regularly to keep it on.
 
 ## 下载与使用
 
-1. 前往 [Releases](../../releases) 下载最新版压缩包（如 `HotspotKeeper-v1.0.0-win-x64.zip`）并解压；或直接下载 `HotspotKeeper.exe`。
+1. 前往 [Releases](../../releases) 下载最新版压缩包（如 `HotspotKeeper-v0.9.0-win-x64.zip`）并解压；或直接下载 `HotspotKeeper.exe`。
 2. 双击 `HotspotKeeper.exe` 即可运行。它会立刻检查并开启移动热点，然后驻留在系统托盘。
    - 无需管理员权限（`asInvoker`），也不需要单独打开窗口。
 3. **托盘图标颜色含义**：
