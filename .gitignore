@@ -1,0 +1,14 @@
+# Build outputs / 编译产物
+*.exe
+*.pdb
+bin/
+obj/
+
+# Local user settings (contains per-user language / interval preferences)
+config.ini
+
+# IDE & OS files
+.vs/
+.vscode/
+Thumbs.db
+Desktop.ini
