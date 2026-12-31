@@ -2,14 +2,14 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0080FF.svg)](#)
-[![Size](https://img.shields.io/badge/Size-~39%20KB-brightgreen.svg)](#)
+[![Size](https://img.shields.io/badge/Size-~42%20KB-brightgreen.svg)](#)
 
 一个极简的 Windows **移动热点保活**托盘小工具：定期检查热点状态，保持热点开启。
 
 A tiny, lightweight Windows **Mobile Hotspot keeper** that lives in the system tray. 
 Checks the hotspot status regularly to keep it on.
 
-- **极致轻量 / Tiny footprint**：单文件约 **39 KB**，内存占用约 15–20 MB，空闲 CPU 为 0，无需安装 .NET SDK 或任何第三方依赖。
+- **极致轻量 / Tiny footprint**：单文件约 **42 KB**，内存占用约 15–20 MB，空闲 CPU 为 0，无需安装 .NET SDK 或任何第三方依赖。
 - **干净可控 / Clean exit**：默认不写开机自启、不建计划任务、不装服务。托盘右键「退出」即彻底结束进程；热点开关本身与守护逻辑解耦。
 
 - **多语言支持 / Multilingual**：简体中文、繁體中文、English、Русский、日本語。默认跟随系统语言，可在托盘菜单中即时切换。
@@ -21,7 +21,7 @@ Checks the hotspot status regularly to keep it on.
 
 ## 下载与使用
 
-1. 前往 [Releases](../../releases) 下载最新版压缩包（如 `HotspotKeeper-v0.9.0-win-x64.zip`）并解压；或直接下载 `HotspotKeeper.exe`。
+1. 前往 [Releases](../../releases) 下载最新版压缩包（如 `HotspotKeeper-v0.9.1-win-x64.zip`）并解压；或直接下载 `HotspotKeeper.exe`。
 2. 双击 `HotspotKeeper.exe` 即可运行。它会立刻检查并开启移动热点，然后驻留在系统托盘。
    - 无需管理员权限（`asInvoker`），也不需要单独打开窗口。
 3. **托盘图标颜色含义**：

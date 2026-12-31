@@ -2,11 +2,11 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0080FF.svg)](#)
-[![Size](https://img.shields.io/badge/Size-~39%20KB-brightgreen.svg)](#)
+[![Size](https://img.shields.io/badge/Size-~42%20KB-brightgreen.svg)](#)
 
 A tiny, lightweight Windows **Mobile Hotspot keeper** tray app: it checks the hotspot status regularly to keep it on.
 
-- **Tiny footprint**: A single ~**39 KB** executable, ~15–20 MB RAM usage, 0% CPU when idle, and no .NET SDK or third-party dependencies required.
+- **Tiny footprint**: A single ~**42 KB** executable, ~15–20 MB RAM usage, 0% CPU when idle, and no .NET SDK or third-party dependencies required.
 - **Clean exit**: Does not add itself to startup, create scheduled tasks, or install services by default. Choosing **Exit** from the tray menu terminates the process completely. Toggling the hotspot itself is decoupled from the keep-alive logic.
 - **Multilingual**: Simplified Chinese (简体中文), Traditional Chinese (繁體中文), English, Russian (Русский), and Japanese (日本語). Follows the system language by default and can be switched instantly from the tray menu.
 
@@ -16,7 +16,7 @@ A tiny, lightweight Windows **Mobile Hotspot keeper** tray app: it checks the ho
 
 ## Download & Usage
 
-1. Go to [Releases](../../releases) and download the latest archive (e.g. `HotspotKeeper-v0.9.0-win-x64.zip`) and extract it, or download `HotspotKeeper.exe` directly.
+1. Go to [Releases](../../releases) and download the latest archive (e.g. `HotspotKeeper-v0.9.1-win-x64.zip`) and extract it, or download `HotspotKeeper.exe` directly.
 2. Double-click `HotspotKeeper.exe` to run it. It immediately checks and turns on the Mobile Hotspot, then stays in the system tray.
    - Runs without administrator privileges (`asInvoker`) and does not require opening any window.
 3. **Tray icon colors**:

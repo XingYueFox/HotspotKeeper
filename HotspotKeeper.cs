@@ -17,8 +17,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("XingYueFox")]
 [assembly: AssemblyProduct("HotspotKeeper")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 XingYueFox. Licensed under Apache-2.0.")]
-[assembly: AssemblyVersion("0.9.0.0")]
-[assembly: AssemblyFileVersion("0.9.0.0")]
+[assembly: AssemblyVersion("0.9.1.0")]
+[assembly: AssemblyFileVersion("0.9.1.0")]
 
 namespace HotspotKeeper
 {
@@ -197,6 +197,7 @@ namespace HotspotKeeper
                     { "hs.on", "已开启" },
                     { "hs.onClients", "已开启，已连接 {0} 台设备" },
                     { "hs.off", "已关闭" },
+                    { "hs.noProfile", "未找到已连接的网络" },
                     { "hs.transition", "正在切换状态..." },
                     { "hs.stateOther", "状态: {0}" },
                     { "hs.unavailable", "不可用（{0}）" },
@@ -228,6 +229,7 @@ namespace HotspotKeeper
                     { "hs.on", "已開啟" },
                     { "hs.onClients", "已開啟，已連接 {0} 台裝置" },
                     { "hs.off", "已關閉" },
+                    { "hs.noProfile", "找不到已連線的網路" },
                     { "hs.transition", "正在切換狀態..." },
                     { "hs.stateOther", "狀態: {0}" },
                     { "hs.unavailable", "無法使用（{0}）" },
@@ -259,6 +261,7 @@ namespace HotspotKeeper
                     { "hs.on", "Включена" },
                     { "hs.onClients", "Включена (устройств: {0})" },
                     { "hs.off", "Выключена" },
+                    { "hs.noProfile", "Нет подключённой сети" },
                     { "hs.transition", "Переключение..." },
                     { "hs.stateOther", "Состояние: {0}" },
                     { "hs.unavailable", "Недоступно ({0})" },
@@ -290,6 +293,7 @@ namespace HotspotKeeper
                     { "hs.on", "On" },
                     { "hs.onClients", "On ({0} connected)" },
                     { "hs.off", "Off" },
+                    { "hs.noProfile", "No connected network found" },
                     { "hs.transition", "Switching state..." },
                     { "hs.stateOther", "State: {0}" },
                     { "hs.unavailable", "Unavailable ({0})" },
@@ -321,6 +325,7 @@ namespace HotspotKeeper
                     { "hs.on", "オン" },
                     { "hs.onClients", "オン（接続: {0} 台）" },
                     { "hs.off", "オフ" },
+                    { "hs.noProfile", "接続されたネットワークがありません" },
                     { "hs.transition", "状態を切り替え中..." },
                     { "hs.stateOther", "状態: {0}" },
                     { "hs.unavailable", "利用不可（{0}）" },
@@ -454,34 +459,139 @@ namespace HotspotKeeper
             throw new Exception("未找到方法 " + name);
         }
 
-        private static object GetInternetProfile()
+        // IANA interface types: 6=Ethernet, 71=Wi-Fi (802.11), 243=Wi-Fi Direct（热点自身的虚拟网卡，不能作为共享源）
+        private const uint IfTypeWiFi = 71;
+        private const uint IfTypeWiFiDirect = 243;
+
+        private static Type _cpType;
+        private static Type _naType;
+        private static PropertyInfo _pProfileName, _pNetworkAdapter, _pIanaType, _pAdapterId;
+        private static MethodInfo _mGetConnectivityLevel;
+
+        private static void EnsureProfileTypes()
         {
-            return FindMethod(_netInfoType, "GetInternetConnectionProfile", 0).Invoke(null, null);
+            EnsureInit();
+            if (_cpType != null) return;
+            _cpType = ResolveWinRt("Windows.Networking.Connectivity.ConnectionProfile", "Windows.Networking.Connectivity");
+            _naType = ResolveWinRt("Windows.Networking.Connectivity.NetworkAdapter", "Windows.Networking.Connectivity");
+            _pProfileName = _cpType.GetProperty("ProfileName");
+            _pNetworkAdapter = _cpType.GetProperty("NetworkAdapter");
+            _mGetConnectivityLevel = _cpType.GetMethod("GetNetworkConnectivityLevel");
+            if (_naType != null)
+            {
+                _pIanaType = _naType.GetProperty("IanaInterfaceType");
+                _pAdapterId = _naType.GetProperty("NetworkAdapterId");
+            }
         }
 
-        private static object FindFallbackProfile()
+        private static object GetInternetProfile()
+        {
+            try { return FindMethod(_netInfoType, "GetInternetConnectionProfile", 0).Invoke(null, null); }
+            catch { return null; }
+        }
+
+        private static string ProfileNameOf(object profile)
+        {
+            try { return Convert.ToString(_pProfileName.GetValue(profile, null)); }
+            catch { return "?"; }
+        }
+
+        private static uint IanaTypeOf(object profile)
         {
             try
             {
-                object profiles = FindMethod(_netInfoType, "GetConnectionProfiles", 0).Invoke(null, null);
-                dynamic p = profiles;
-                int size = Convert.ToInt32(p.Size);
-                for (int i = 0; i < size && i < 20; i++)
-                {
-                    dynamic item = p.GetAt(i);
-                    if (item != null) return (object)item;
-                }
+                object na = _pNetworkAdapter.GetValue(profile, null);
+                if (na == null || _pIanaType == null) return 0;
+                return Convert.ToUInt32(_pIanaType.GetValue(na, null));
             }
-            catch { }
-            return null;
+            catch { return 0; }
         }
 
-        private static object CreateManager()
+        private static bool IsConnectedProfile(object profile)
+        {
+            // NetworkConnectivityLevel: None=0, LocalAccess=1（门户认证前就属于 LocalAccess）, InternetAccess=2
+            // 只排除 None（未连接的历史配置），LocalAccess 也视为已连接，否则校园网/门户网永远被误判为未联网
+            try
+            {
+                object level = _mGetConnectivityLevel.Invoke(profile, null);
+                return Convert.ToInt32(level) != 0;
+            }
+            catch { return false; }
+        }
+
+        private static string ProfileKeyOf(object profile)
+        {
+            try
+            {
+                object na = _pNetworkAdapter.GetValue(profile, null);
+                if (na != null && _pAdapterId != null)
+                    return "na:" + ((Guid)_pAdapterId.GetValue(na, null)).ToString();
+            }
+            catch { }
+            return "name:" + ProfileNameOf(profile);
+        }
+
+        /// <summary>
+        /// 按优先级返回当前已连接的候选共享源配置：
+        /// 1) Windows 认定的互联网配置（GetInternetConnectionProfile 非 null 时）；
+        /// 2) 已连接的 Wi-Fi 配置（不要求 NCSI 互联网验证通过，兼容校园网/酒店门户）；
+        /// 3) 已连接的其他非热点自身虚拟网卡配置（如有线网卡共享热点）。
+        /// 绝不返回未连接的历史保存配置（Level == None），也绝不缓存跨轮次的旧对象。
+        /// </summary>
+        internal static List<object> GetCandidateProfiles()
+        {
+            EnsureProfileTypes();
+            return BuildCandidates(GetInternetProfile());
+        }
+
+        // 独立出来便于测试：模拟门户认证网络下 GetInternetConnectionProfile() 返回 null 的情况
+        internal static List<object> BuildCandidates(object net)
+        {
+            EnsureProfileTypes();
+            List<object> internetTier = new List<object>();
+            List<object> wifiTier = new List<object>();
+            List<object> otherTier = new List<object>();
+            HashSet<string> seen = new HashSet<string>();
+            if (net != null && IanaTypeOf(net) != IfTypeWiFiDirect && IsConnectedProfile(net))
+            {
+                seen.Add(ProfileKeyOf(net));
+                internetTier.Add(net);
+            }
+
+            try
+            {
+                object profilesObj = FindMethod(_netInfoType, "GetConnectionProfiles", 0).Invoke(null, null);
+                System.Collections.IEnumerable en = profilesObj as System.Collections.IEnumerable;
+                if (en != null)
+                {
+                    foreach (object p in en)
+                    {
+                        if (p == null || !IsConnectedProfile(p)) continue;
+                        uint iana = IanaTypeOf(p);
+                        if (iana == IfTypeWiFiDirect) continue;
+                        string key = ProfileKeyOf(p);
+                        if (seen.Contains(key)) continue;
+                        seen.Add(key);
+                        if (iana == IfTypeWiFi) wifiTier.Add(p);
+                        else otherTier.Add(p);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("枚举网络配置失败: " + ShortError(ex));
+            }
+
+            List<object> result = new List<object>(internetTier.Count + wifiTier.Count + otherTier.Count);
+            result.AddRange(internetTier);
+            result.AddRange(wifiTier);
+            result.AddRange(otherTier);
+            return result;
+        }
+
+        private static object CreateManagerFor(object profile)
         {
             EnsureInit();
-            object profile = GetInternetProfile();
-            if (profile == null) profile = FindFallbackProfile();
-            if (profile == null) throw new Exception("找不到可分享的网络连接（电脑可能尚未联网）");
             return FindMethod(_tetherMgrType, "CreateFromConnectionProfile", 1).Invoke(null, new object[] { profile });
         }
 
@@ -491,26 +601,75 @@ namespace HotspotKeeper
             return val == null ? "Unknown" : val.ToString();
         }
 
+        private static HsStatus StatusFromManager(object mgr)
+        {
+            string state = StateOf(mgr);
+            if (state == "On")
+            {
+                string text = Strings.T("hs.on");
+                try
+                {
+                    object cc = ((dynamic)mgr).ClientCount;
+                    text = Strings.Format("hs.onClients", cc);
+                }
+                catch { }
+                return new HsStatus(text, true);
+            }
+            if (state == "InTransition") return new HsStatus(Strings.T("hs.transition"), false);
+            if (state == "Off") return new HsStatus(Strings.T("hs.off"), false);
+            return new HsStatus(Strings.Format("hs.stateOther", state), false);
+        }
+
+        private static string _lastErrorSignature = null;
+        private static readonly object LogLock = new object();
+
+        private static void LogFailureOnce(string signature, string detail)
+        {
+            lock (LogLock)
+            {
+                if (_lastErrorSignature == signature) return;
+                _lastErrorSignature = signature;
+                Logger.Error(detail);
+            }
+        }
+
+        private static void LogRecovered(string message)
+        {
+            lock (LogLock)
+            {
+                if (_lastErrorSignature == null) return;
+                _lastErrorSignature = null;
+                Logger.Info(message);
+            }
+        }
+
         public static HsStatus ReadStatus()
         {
             try
             {
-                object mgr = CreateManager();
-                string state = StateOf(mgr);
-                if (state == "On")
+                List<object> candidates = GetCandidateProfiles();
+                if (candidates.Count == 0)
+                    return new HsStatus(Strings.T("hs.noProfile"), false);
+
+                HsStatus firstStatus = null;
+                int tried = 0;
+                foreach (object profile in candidates)
                 {
-                    string text = Strings.T("hs.on");
+                    if (tried++ >= 5) break;
                     try
                     {
-                        object cc = ((dynamic)mgr).ClientCount;
-                        text = Strings.Format("hs.onClients", cc);
+                        object mgr = CreateManagerFor(profile);
+                        HsStatus s = StatusFromManager(mgr);
+                        if (s.On) return s;
+                        if (firstStatus == null) firstStatus = s;
                     }
-                    catch { }
-                    return new HsStatus(text, true);
+                    catch (Exception ex)
+                    {
+                        if (firstStatus == null)
+                            firstStatus = new HsStatus(Strings.Format("hs.unavailable", ShortError(ex)), false);
+                    }
                 }
-                if (state == "InTransition") return new HsStatus(Strings.T("hs.transition"), false);
-                if (state == "Off") return new HsStatus(Strings.T("hs.off"), false);
-                return new HsStatus(Strings.Format("hs.stateOther", state), false);
+                return firstStatus ?? new HsStatus(Strings.T("hs.noProfile"), false);
             }
             catch (Exception ex)
             {
@@ -520,34 +679,98 @@ namespace HotspotKeeper
 
         public static HsStatus EnsureOn()
         {
-            object mgr = CreateManager();
-            string state = StateOf(mgr);
-            if (state == "On") return ReadStatus();
-            if (state == "InTransition") return new HsStatus(Strings.T("hs.transition"), false);
-
-            dynamic d = mgr;
-            object result = Await(d.StartTetheringAsync(), 20000);
-            string status = ((dynamic)result).Status.ToString();
-            if (status != "Success")
+            EnsureInit();
+            List<object> candidates = GetCandidateProfiles();
+            if (candidates.Count == 0)
             {
-                if (status == "WiFiDeviceOff") return new HsStatus(Strings.T("hs.wifiOff"), false);
-                return new HsStatus(Strings.Format("hs.startFailed", status), false);
+                string sig = "noprofile";
+                LogFailureOnce(sig, "保活开启失败：当前没有已连接的网络配置（将在网络恢复后自动重试）");
+                return new HsStatus(Strings.T("hs.noProfile"), false);
             }
-            Thread.Sleep(500);
-            return ReadStatus();
+
+            string lastStatusCode = "Unknown";
+            List<string> attempts = new List<string>();
+            foreach (object profile in candidates)
+            {
+                string pname = ProfileNameOf(profile);
+                try
+                {
+                    object mgr = CreateManagerFor(profile);
+                    string state = StateOf(mgr);
+                    if (state == "On")
+                    {
+                        LogRecovered("热点当前已开启（" + pname + "），保活正常");
+                        return StatusFromManager(mgr);
+                    }
+                    if (state == "InTransition")
+                        return new HsStatus(Strings.T("hs.transition"), false);
+
+                    dynamic d = mgr;
+                    object result = Await(d.StartTetheringAsync(), 20000);
+                    string status = ((dynamic)result).Status.ToString();
+                    if (status == "Success")
+                    {
+                        Thread.Sleep(500);
+                        LogRecovered("热点自动开启成功，来源网络配置: " + pname);
+                        return StatusFromManager(mgr);
+                    }
+
+                    string addErr = "";
+                    try { addErr = Convert.ToString(((dynamic)result).AdditionalErrorMessage); } catch { }
+                    lastStatusCode = status;
+                    string failItem = "配置 [" + pname + "] 返回 " + status +
+                        (string.IsNullOrEmpty(addErr) ? "" : " (" + addErr + ")");
+                    attempts.Add(failItem);
+
+                    // Wi-Fi 射频未打开时所有配置都开不了，直接返回提示
+                    if (status == "WiFiDeviceOff")
+                    {
+                        LogFailureOnce("wifiOff", "开启热点失败：Wi-Fi 无线开关未打开");
+                        return new HsStatus(Strings.T("hs.wifiOff"), false);
+                    }
+
+                    // 其他失败（如 NoNetworkConnectivity / NetworkBlocked）继续尝试下一个已连接候选配置
+                }
+                catch (Exception ex)
+                {
+                    lastStatusCode = ShortError(ex);
+                    attempts.Add("配置 [" + pname + "] 调用异常: " + ex.Message);
+                }
+            }
+
+            string lastDetail = string.Join("; ", attempts.ToArray());
+            LogFailureOnce(lastStatusCode + "|" + lastDetail, "自动开启热点暂未成功，将按周期和网络变化继续重试。详情: " + lastDetail);
+            return new HsStatus(Strings.Format("hs.startFailed", lastStatusCode), false);
         }
 
         public static HsStatus EnsureOff()
         {
-            object mgr = CreateManager();
-            string state = StateOf(mgr);
-            if (state == "Off") return ReadStatus();
-            if (state == "InTransition") return new HsStatus(Strings.T("hs.transition"), false);
+            EnsureInit();
+            List<object> candidates = GetCandidateProfiles();
+            if (candidates.Count == 0)
+                return new HsStatus(Strings.T("hs.noProfile"), false);
 
-            dynamic d = mgr;
-            Await(d.StopTetheringAsync(), 20000);
-            Thread.Sleep(500);
-            return ReadStatus();
+            string lastErr = "";
+            foreach (object profile in candidates)
+            {
+                try
+                {
+                    object mgr = CreateManagerFor(profile);
+                    string state = StateOf(mgr);
+                    if (state == "Off") return StatusFromManager(mgr);
+                    if (state == "InTransition") return new HsStatus(Strings.T("hs.transition"), false);
+
+                    dynamic d = mgr;
+                    Await(d.StopTetheringAsync(), 20000);
+                    Thread.Sleep(500);
+                    return StatusFromManager(mgr);
+                }
+                catch (Exception ex)
+                {
+                    lastErr = ShortError(ex);
+                }
+            }
+            throw new Exception("关闭热点失败: " + lastErr);
         }
 
         public static string ShortError(Exception ex)
@@ -576,6 +799,7 @@ namespace HotspotKeeper
         private readonly ToolStripMenuItem[] _langSubItems;
         private readonly Form _uiHost;
         private readonly AutoResetEvent _wake = new AutoResetEvent(false);
+        private readonly AutoResetEvent _netWake = new AutoResetEvent(false);
         private readonly EventWaitHandle _externalWake;
         public const string ExternalEventName = @"Local\HotspotKeeper.ExternalOn";
         private readonly Queue<ActionKind> _actions = new Queue<ActionKind>();
@@ -688,6 +912,7 @@ namespace HotspotKeeper
             RefreshLocalizedUi();
 
             Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
 
             _worker = new Thread(WorkerLoop);
             _worker.IsBackground = true;
@@ -702,6 +927,12 @@ namespace HotspotKeeper
                 Logger.Info("检测到系统从睡眠唤醒，立即检查热点");
                 WakeWorker();
             }
+        }
+
+        private void OnNetworkChanged(object sender, EventArgs e)
+        {
+            if (_stopping) return;
+            try { _netWake.Set(); } catch { }
         }
 
         private static string IniPath()
@@ -809,7 +1040,8 @@ namespace HotspotKeeper
         {
             while (!_stopping)
             {
-                int signaled = WaitHandle.WaitAny(new WaitHandle[] { _wake, _externalWake }, _intervalSeconds * 1000);
+                int signaled = WaitHandle.WaitAny(new WaitHandle[] { _wake, _externalWake, _netWake }, _intervalSeconds * 1000);
+                if (_stopping) break;
                 ActionKind action = ActionKind.None;
                 if (signaled == 1)
                 {
@@ -819,6 +1051,14 @@ namespace HotspotKeeper
                 lock (_queueLock)
                 {
                     if (_actions.Count > 0) action = _actions.Dequeue();
+                }
+
+                if (signaled == 2 && action == ActionKind.None)
+                {
+                    // 网络重连 / 门户认证获得 IP 后给 3 秒稳定时间，然后立刻检查热点，不必干等下个周期
+                    Thread.Sleep(3000);
+                    if (_stopping) break;
+                    Logger.Info("检测到网络地址变化，提前触发一次热点检查");
                 }
 
                 try
@@ -933,17 +1173,25 @@ namespace HotspotKeeper
             if (_stopping) return;
             _stopping = true;
             Logger.Info("用户退出程序（守护彻底停止）");
-            Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            UnsubscribeEvents();
             try { _wake.Set(); } catch { }
+            try { _netWake.Set(); } catch { }
             _tray.Visible = false;
             _tray.Dispose();
             ExitThread();
+        }
+
+        private void UnsubscribeEvents()
+        {
+            try { Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { }
+            try { System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnNetworkChanged; } catch { }
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
+                UnsubscribeEvents();
                 _tray.Dispose();
                 _menu.Dispose();
                 _uiHost.Dispose();
