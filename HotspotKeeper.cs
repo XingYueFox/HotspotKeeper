@@ -22,6 +22,220 @@ using Microsoft.Win32;
 
 namespace HotspotKeeper
 {
+    /// <summary>Win11 风格菜单主题：跟随系统深浅色、圆角选中高亮、原生 DWM 窗口圆角（Win10 安全回退为直角）。</summary>
+    internal static class MenuThemeHelper
+    {
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
+        public static bool IsDarkMode()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", false))
+                {
+                    if (key != null)
+                    {
+                        object val = key.GetValue("AppsUseLightTheme");
+                        if (val != null) return Convert.ToInt32(val) == 0;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static bool ApplyWindowTheme(IntPtr hwnd, bool dark)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            bool rounded = false;
+            try
+            {
+                // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2（仅 Win11 支持，Win10 返回非 0 忽略）
+                int pref = 2;
+                rounded = DwmSetWindowAttribute(hwnd, 33, ref pref, 4) == 0;
+                // DWMWA_USE_IMMERSIVE_DARK_MODE = 20（让 DWM 外框颜色匹配深浅色主题）
+                int darkAttr = dark ? 1 : 0;
+                DwmSetWindowAttribute(hwnd, 20, ref darkAttr, 4);
+            }
+            catch { }
+            return rounded;
+        }
+    }
+
+    internal sealed class MenuThemeRenderer : ToolStripRenderer
+    {
+        private bool _dark;
+        private Color _bg, _border, _text, _textDisabled, _hoverBg, _pressedBg, _separator, _accent;
+        private readonly HashSet<IntPtr> _roundedHandles = new HashSet<IntPtr>();
+
+        public bool Dark { get { return _dark; } }
+
+        public MenuThemeRenderer(bool dark)
+        {
+            _dark = dark;
+            ApplyColors();
+        }
+
+        public void SetDark(bool dark)
+        {
+            _dark = dark;
+            ApplyColors();
+        }
+
+        public void MarkRounded(IntPtr hwnd, bool rounded)
+        {
+            lock (_roundedHandles)
+            {
+                if (rounded) _roundedHandles.Add(hwnd);
+                else _roundedHandles.Remove(hwnd);
+            }
+        }
+
+        private void ApplyColors()
+        {
+            if (_dark)
+            {
+                _bg = Color.FromArgb(0x20, 0x20, 0x20);          // #202020 Win11 深色浮出层
+                _border = Color.FromArgb(0x40, 0x40, 0x40);
+                _text = Color.FromArgb(0xF3, 0xF3, 0xF3);
+                _textDisabled = Color.FromArgb(0x85, 0x85, 0x85);
+                _hoverBg = Color.FromArgb(0x38, 0x38, 0x38);
+                _pressedBg = Color.FromArgb(0x48, 0x48, 0x48);
+                _separator = Color.FromArgb(0x48, 0x48, 0x48);
+                _accent = Color.FromArgb(0x4C, 0xC2, 0xFF);
+            }
+            else
+            {
+                _bg = Color.FromArgb(0xF9, 0xF9, 0xF9);          // #F9F9F9 Win11 浅色浮出层
+                _border = Color.FromArgb(0xD8, 0xD8, 0xD8);
+                _text = Color.FromArgb(0x1A, 0x1A, 0x1A);
+                _textDisabled = Color.FromArgb(0x88, 0x88, 0x88);
+                _hoverBg = Color.FromArgb(0xE8, 0xE8, 0xE8);
+                _pressedBg = Color.FromArgb(0xDC, 0xDC, 0xDC);
+                _separator = Color.FromArgb(0xDC, 0xDC, 0xDC);
+                _accent = Color.FromArgb(0x00, 0x67, 0xC0);
+            }
+        }
+
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            using (SolidBrush b = new SolidBrush(_bg))
+                e.Graphics.FillRectangle(b, new Rectangle(Point.Empty, e.ToolStrip.Size));
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            bool rounded = false;
+            lock (_roundedHandles) rounded = _roundedHandles.Contains(e.ToolStrip.Handle);
+            if (rounded) return; // DWM 原生圆角负责外框，不再画直角边框
+            using (Pen p = new Pen(_border, 1f))
+                e.Graphics.DrawRectangle(p, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        }
+
+        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e)
+        {
+            using (SolidBrush b = new SolidBrush(_bg))
+                e.Graphics.FillRectangle(b, e.AffectedBounds);
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            if (!e.Item.Enabled) return;
+            bool highlight = e.Item.Selected || e.Item.Pressed;
+            if (!highlight) return;
+
+            Color c = e.Item.Pressed ? _pressedBg : _hoverBg;
+            Rectangle r = new Rectangle(3, 1, e.Item.Width - 6, e.Item.Height - 2);
+            SmoothingMode old = e.Graphics.SmoothingMode;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (GraphicsPath path = RoundedRect(r, 4))
+            using (SolidBrush b = new SolidBrush(c))
+                e.Graphics.FillPath(b, path);
+            e.Graphics.SmoothingMode = old;
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            Color color = !e.Item.Enabled ? _textDisabled : _text;
+            TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
+            if (e.Item.RightToLeft == RightToLeft.Yes) flags |= TextFormatFlags.RightToLeft;
+            TextRenderer.DrawText(e.Graphics, e.Text, e.Item.Font, e.TextRectangle, color, flags);
+        }
+
+        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+        {
+            ToolStripMenuItem mi = e.Item as ToolStripMenuItem;
+            if (mi == null || !mi.Checked) return;
+
+            int gutter = Math.Max(24, e.Item.ContentRectangle.X);
+            int box = 14;
+            int x = (gutter - box) / 2;
+            int y = (e.Item.Height - box) / 2;
+
+            SmoothingMode old = e.Graphics.SmoothingMode;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (Pen p = new Pen(mi.Enabled ? _accent : _textDisabled, 1.8f))
+            {
+                p.StartCap = LineCap.Round;
+                p.EndCap = LineCap.Round;
+                PointF[] pts = new PointF[]
+                {
+                    new PointF(x + 2f, y + 7.5f),
+                    new PointF(x + 5.8f, y + 11f),
+                    new PointF(x + 12f, y + 3f)
+                };
+                e.Graphics.DrawLines(p, pts);
+            }
+            e.Graphics.SmoothingMode = old;
+        }
+
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            Color c = e.Item.Enabled ? _text : _textDisabled;
+            float cx = e.ArrowRectangle.X + e.ArrowRectangle.Width / 2f;
+            float cy = e.ArrowRectangle.Y + e.ArrowRectangle.Height / 2f;
+            SmoothingMode old = e.Graphics.SmoothingMode;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (Pen p = new Pen(c, 1.5f))
+            {
+                p.StartCap = LineCap.Round;
+                p.EndCap = LineCap.Round;
+                e.Graphics.DrawLines(p, new PointF[]
+                {
+                    new PointF(cx - 2.5f, cy - 4.5f),
+                    new PointF(cx + 2f, cy),
+                    new PointF(cx - 2.5f, cy + 4.5f)
+                });
+            }
+            e.Graphics.SmoothingMode = old;
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            SmoothingMode old = e.Graphics.SmoothingMode;
+            e.Graphics.SmoothingMode = SmoothingMode.None;
+            using (Pen p = new Pen(_separator, 1f))
+                e.Graphics.DrawLine(p, 34, e.Item.Height / 2, Math.Max(34, e.Item.Width - 12), e.Item.Height / 2);
+            e.Graphics.SmoothingMode = old;
+        }
+
+        private static GraphicsPath RoundedRect(Rectangle r, int radius)
+        {
+            GraphicsPath path = new GraphicsPath();
+            int d = radius * 2;
+            if (d > r.Width) d = r.Width;
+            if (d > r.Height) d = r.Height;
+            if (d <= 0) { path.AddRectangle(r); return path; }
+            path.AddArc(r.X, r.Y, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+    }
+
     internal static class Program
     {
         private static Mutex _mutex;
@@ -788,6 +1002,7 @@ namespace HotspotKeeper
 
         private readonly NotifyIcon _tray;
         private readonly ContextMenuStrip _menu;
+        private readonly MenuThemeRenderer _themeRenderer;
         private readonly ToolStripMenuItem _statusItem;
         private readonly ToolStripMenuItem _guardItem;
         private readonly ToolStripMenuItem _onNowItem;
@@ -835,6 +1050,8 @@ namespace HotspotKeeper
             IntPtr forceHandle = _uiHost.Handle;
 
             _menu = new ContextMenuStrip();
+            _themeRenderer = new MenuThemeRenderer(MenuThemeHelper.IsDarkMode());
+            HookMenuWindow(_menu);
             _statusItem = new ToolStripMenuItem("") { Enabled = false };
             _guardItem = new ToolStripMenuItem("") { CheckOnClick = true, Checked = true };
             _guardItem.Click += delegate
@@ -872,6 +1089,7 @@ namespace HotspotKeeper
                 _langSubItems[i] = sub;
                 _langItem.DropDownItems.Add(sub);
             }
+            HookMenuWindow(_langItem.DropDown);
 
             _openLogItem = new ToolStripMenuItem("");
             _openLogItem.Click += delegate
@@ -912,6 +1130,7 @@ namespace HotspotKeeper
             RefreshLocalizedUi();
 
             Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
 
             _worker = new Thread(WorkerLoop);
@@ -992,6 +1211,36 @@ namespace HotspotKeeper
             catch { }
         }
 
+        private void HookMenuWindow(ToolStripDropDown dd)
+        {
+            dd.Renderer = _themeRenderer;
+            dd.Padding = new Padding(4, 4, 4, 4);
+            dd.HandleCreated += delegate { ApplyWindowThemeTo(dd); };
+            dd.Opening += delegate { ApplyWindowThemeTo(dd); };
+        }
+
+        private void ApplyWindowThemeTo(ToolStripDropDown dd)
+        {
+            if (_themeRenderer == null || _stopping) return;
+            bool rounded = MenuThemeHelper.ApplyWindowTheme(dd.Handle, _themeRenderer.Dark);
+            _themeRenderer.MarkRounded(dd.Handle, rounded);
+            dd.Invalidate();
+        }
+
+        private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+        {
+            bool dark = MenuThemeHelper.IsDarkMode();
+            if (_themeRenderer.Dark == dark || _stopping) return;
+            _themeRenderer.SetDark(dark);
+            try
+            {
+                if (_menu.IsHandleCreated && !_menu.IsDisposed) _menu.Invalidate();
+                ToolStripDropDown sub = _langItem.DropDown;
+                if (sub != null && sub.IsHandleCreated && !sub.IsDisposed) sub.Invalidate();
+            }
+            catch { }
+        }
+
         private void ApplyMenuFont()
         {
             string fontName = "Microsoft YaHei UI";
@@ -1001,6 +1250,10 @@ namespace HotspotKeeper
             catch
             {
                 try { _menu.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Regular); } catch { }
+            }
+            if (_langItem != null)
+            {
+                try { _langItem.DropDown.Font = _menu.Font; } catch { }
             }
         }
 
@@ -1184,6 +1437,7 @@ namespace HotspotKeeper
         private void UnsubscribeEvents()
         {
             try { Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { }
+            try { Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; } catch { }
             try { System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnNetworkChanged; } catch { }
         }
 
